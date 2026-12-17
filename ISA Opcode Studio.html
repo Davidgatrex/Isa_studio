@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ISA Opcode Studio — Instruction Set Manager</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter & JetBrains Mono Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: { 850: '#151e2e', 950: '#0a0f1a' }
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+        ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.6); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.9); }
+        .cell-input:focus {
+            outline: none;
+            box-shadow: inset 0 0 0 2px #3b82f6;
+            background-color: rgba(30, 41, 59, 0.95);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen flex flex-col selection:bg-blue-500/30 selection:text-blue-200">
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Sticky Top Header Bar -->
+    <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-6 py-3">
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-900/30 shrink-0">
+                    <i data-lucide="cpu" class="w-5 h-5 text-white"></i>
+                </div>
+                <div class="flex flex-col">
+                    <div class="flex items-center gap-2">
+                        <input type="text" id="isa-name-input" value="My ISA Architecture v1.0"
+                            class="bg-transparent font-bold text-lg text-white border-b border-transparent hover:border-slate-700 focus:border-blue-500 focus:outline-none px-1 -ml-1 rounded transition-colors w-52 sm:w-72"
+                            title="Click to edit your ISA name">
+                        <span id="save-indicator" class="text-xs font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 rounded-full flex items-center gap-1">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Saved
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400">Interactive instruction set and opcode editor</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Auto-ID Format Selector -->
+                <div class="flex items-center bg-slate-850 border border-slate-700/80 rounded-lg p-1 text-xs" title="Format for newly auto-generated opcodes">
+                    <span class="text-slate-400 px-2 font-medium hidden sm:inline">Format:</span>
+                    <button id="fmt-hex" onclick="setOpcodeFormat('hex')" class="px-2.5 py-1 rounded-md font-mono font-semibold bg-blue-600 text-white transition cursor-pointer">HEX</button>
+                    <button id="fmt-dec" onclick="setOpcodeFormat('dec')" class="px-2.5 py-1 rounded-md font-mono font-semibold text-slate-400 hover:text-white transition cursor-pointer">DEC</button>
+                    <button id="fmt-bin" onclick="setOpcodeFormat('bin')" class="px-2.5 py-1 rounded-md font-mono font-semibold text-slate-400 hover:text-white transition cursor-pointer">BIN</button>
+                </div>
+
+                <!-- Cascade +1 Toggle -->
+                <button id="cascade-toggle-btn" onclick="toggleCascadeMode()"
+                    class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-700/70 text-emerald-300 text-xs font-medium transition cursor-pointer"
+                    title="When active, inserting or editing an occupied opcode adds +1 and cascades until a free slot is found">
+                    <i data-lucide="git-commit-horizontal" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span>Cascade +1: <strong id="cascade-status-label">ON</strong></span>
+                </button>
+
+                <!-- JSON Buttons -->
+                <button onclick="openImportModal()" class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-750 border border-slate-700 text-slate-200 text-xs font-medium transition cursor-pointer">
+                    <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>Import JSON</span>
+                </button>
+                <button onclick="exportJSON()" class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-750 border border-slate-700 text-slate-200 text-xs font-medium transition cursor-pointer">
+                    <i data-lucide="download" class="w-3.5 h-3.5 text-blue-400"></i>
+                    <span>Export JSON</span>
+                </button>
+
+                <!-- Markdown Export Button -->
+                <button onclick="openMarkdownModal()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-950/50 transition cursor-pointer">
+                    <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                    <span>Export Markdown</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-4">
+
+        <!-- Table Toolbar -->
+        <div class="flex flex-col gap-3 bg-slate-900/60 border border-slate-800/90 p-3.5 rounded-xl">
+            <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                <!-- Enhanced Search Bar -->
+                <div class="relative flex-1 max-w-md flex items-center">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input type="text" id="search-input" placeholder="Search by opcode, mnemonic, operand, or description..."
+                        class="w-full bg-slate-950 border border-slate-800 focus:border-blue-500 rounded-lg pl-9 pr-24 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none transition">
+                    <div class="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                        <span id="search-match-badge" class="hidden text-[10px] font-mono font-semibold text-blue-300 bg-blue-950/80 border border-blue-800/70 px-1.5 py-0.5 rounded">0 / 0</span>
+                        <kbd id="search-shortcut-hint" class="hidden sm:inline-block text-[10px] font-mono text-slate-500 bg-slate-900 border border-slate-700/80 px-1.5 py-0.5 rounded select-none pointer-events-none">Ctrl+K</kbd>
+                        <button id="clear-search-btn" onclick="clearSearch()" class="hidden text-slate-500 hover:text-slate-300 cursor-pointer" title="Clear search (Esc)">
+                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Action Controls -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="text-xs text-slate-400 font-mono bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+                        Total: <span id="row-count" class="text-blue-400 font-bold">0</span>
+                    </div>
+
+                    <button onclick="recalculateOpcodes()" class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-700/80 text-slate-300 text-xs font-medium transition cursor-pointer" title="Re-number all opcodes sequentially starting from 0">
+                        <i data-lucide="list-ordered" class="w-3.5 h-3.5 text-cyan-400"></i>
+                        <span>Recalculate Opcodes</span>
+                    </button>
+
+                    <button onclick="loadSampleISA()" class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-700/80 text-slate-300 text-xs font-medium transition cursor-pointer" title="Load sample instruction set">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-purple-400"></i>
+                        <span>Sample</span>
+                    </button>
+
+                    <button onclick="openConfirmClearModal()" class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/50 text-rose-300 text-xs font-medium transition cursor-pointer" title="Clear entire table">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <span>Clear</span>
+                    </button>
+
+                    <!-- Append to End -->
+                    <button onclick="addNewRow()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-950/40 transition cursor-pointer">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                        <span>Add to end</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Index Insert & Range Duplicate Bar -->
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-slate-800/70">
+                <!-- Insert at Specific Index -->
+                <div class="flex items-center bg-slate-950 border border-slate-700/90 rounded-lg p-0.5">
+                    <label for="insert-index-input" class="text-[11px] text-slate-400 pl-2 pr-1 font-medium select-none">Index:</label>
+                    <input type="number" id="insert-index-input" min="1" placeholder="1"
+                        class="w-14 bg-slate-900 text-center font-mono text-xs text-cyan-300 py-1.5 px-1 rounded-md border border-slate-800 focus:border-blue-500 focus:outline-none placeholder-slate-500"
+                        title="Position (1 to N+1) where the new row will be inserted">
+                    <button onclick="insertAtSpecifiedIndex()" class="flex items-center gap-1 ml-1 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 text-xs font-semibold transition cursor-pointer">
+                        <i data-lucide="arrow-right-to-line" class="w-3.5 h-3.5"></i>
+                        <span>Insert at index</span>
+                    </button>
+                </div>
+
+                <!-- Duplicate Range Controls -->
+                <div class="flex items-center bg-slate-950 border border-slate-700/90 rounded-lg p-0.5">
+                    <label for="range-from-input" class="text-[11px] text-slate-400 pl-2 pr-1 font-medium select-none">From:</label>
+                    <input type="number" id="range-from-input" min="1" placeholder="1"
+                        class="w-14 bg-slate-900 text-center font-mono text-xs text-emerald-300 py-1.5 px-1 rounded-md border border-slate-800 focus:border-blue-500 focus:outline-none placeholder-slate-500"
+                        title="Starting row index (1 to N)">
+                    <label for="range-to-input" class="text-[11px] text-slate-400 pl-2 pr-1 font-medium select-none">To:</label>
+                    <input type="number" id="range-to-input" min="1" placeholder="3"
+                        class="w-14 bg-slate-900 text-center font-mono text-xs text-emerald-300 py-1.5 px-1 rounded-md border border-slate-800 focus:border-blue-500 focus:outline-none placeholder-slate-500"
+                        title="Ending row index (1 to N)">
+                    <button onclick="duplicateRange()" class="flex items-center gap-1 ml-1 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-semibold transition cursor-pointer" title="Duplicate the selected range of rows right after it">
+                        <i data-lucide="copy-plus" class="w-3.5 h-3.5"></i>
+                        <span>Duplicate Range</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Collision Warning Banner -->
+        <div id="duplicate-warning" class="hidden bg-amber-950/50 border border-amber-700/60 text-amber-200 px-4 py-2.5 rounded-xl text-xs flex items-center gap-2">
+            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400 shrink-0"></i>
+            <span><strong>Collision warning:</strong> Duplicate opcodes detected (<span id="duplicate-list" class="font-mono font-bold"></span>).</span>
+        </div>
+
+        <!-- Dynamic Table -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl shadow-xl overflow-hidden flex flex-col">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse min-w-[920px]">
+                    <thead>
+                        <tr class="bg-slate-950/80 border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 select-none">
+                            <th class="py-3 px-3 w-12 text-center">#</th>
+                            <th class="py-3 px-3 w-32">Opcode</th>
+                            <th class="py-3 px-3 w-36">Mnemonic</th>
+                            <th class="py-3 px-3 w-36">Dest. Op.</th>
+                            <th class="py-3 px-3 w-36">Src. Op.</th>
+                            <th class="py-3 px-3 min-w-[220px]">Description</th>
+                            <th class="py-3 px-3 min-w-[180px]">Notes</th>
+                            <th class="py-3 px-3 w-36 text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="opcode-table-body" class="divide-y divide-slate-800/70 text-sm"></tbody>
+                </table>
+            </div>
+
+            <!-- Empty State -->
+            <div id="empty-state" class="hidden py-16 px-4 text-center flex flex-col items-center justify-center">
+                <div class="w-14 h-14 rounded-2xl bg-slate-850 border border-slate-800 flex items-center justify-center mb-3 text-slate-500">
+                    <i data-lucide="table-2" class="w-7 h-7"></i>
+                </div>
+                <h3 class="text-base font-semibold text-slate-200 mb-1">The opcode table is empty</h3>
+                <p class="text-xs text-slate-400 max-w-md mb-5">Add instructions manually with auto-increment or load a sample ISA.</p>
+                <div class="flex items-center gap-3">
+                    <button onclick="addNewRow()" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer">
+                        <i data-lucide="plus" class="w-4 h-4"></i> Add first instruction
+                    </button>
+                    <button onclick="loadSampleISA()" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition cursor-pointer">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-purple-400"></i> Load Sample
+                    </button>
+                </div>
+            </div>
+
+            <!-- Table Footer -->
+            <div class="bg-slate-950/60 border-t border-slate-800/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <button onclick="addNewRow()" class="flex items-center gap-2 text-xs font-medium text-blue-400 hover:text-blue-300 transition py-1 px-2 rounded-lg hover:bg-blue-950/40 cursor-pointer">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                    <span>Add new row (Next suggested opcode: <code id="next-opcode-preview" class="font-mono bg-slate-900 px-1.5 py-0.5 rounded text-blue-300 border border-slate-800">0x00</code>)</span>
+                </button>
+                <span class="text-[11px] text-slate-500">Click any cell to edit directly · Local autosave active</span>
+            </div>
+        </div>
+    </main>
+
+    <!-- MODAL: EXPORT MARKDOWN -->
+    <div id="markdown-modal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-lg bg-indigo-950 border border-indigo-800/60 text-indigo-400">
+                        <i data-lucide="file-text" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-white">Export Table to Markdown</h2>
+                        <p class="text-xs text-slate-400">Formatted for GitHub, GitLab, Notion, or Obsidian</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('markdown-modal')" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="px-5 pt-3 bg-slate-950/40 border-b border-slate-800 flex items-center justify-between">
+                <div class="flex gap-2">
+                    <button id="md-tab-raw" onclick="switchMdTab('raw')" class="px-3 py-2 text-xs font-semibold border-b-2 border-indigo-500 text-indigo-400 transition cursor-pointer">Raw Code</button>
+                    <button id="md-tab-preview" onclick="switchMdTab('preview')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer">Preview</button>
+                </div>
+                <label class="flex items-center gap-2 text-xs text-slate-400 cursor-pointer pb-2">
+                    <input type="checkbox" id="md-include-title" checked onchange="refreshMarkdownOutput()" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+                    <span>Include ISA title</span>
+                </label>
+            </div>
+
+            <div class="p-5 overflow-y-auto flex-1">
+                <textarea id="markdown-output" readonly class="w-full h-80 bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-200 focus:outline-none resize-none leading-relaxed"></textarea>
+                <div id="markdown-preview" class="hidden w-full min-h-[20rem] bg-slate-950 border border-slate-800 rounded-xl p-5 overflow-x-auto text-sm"></div>
+            </div>
+
+            <div class="px-5 py-3.5 bg-slate-950/60 border-t border-slate-800 flex flex-wrap items-center justify-end gap-2.5">
+                <button onclick="closeModal('markdown-modal')" class="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 transition cursor-pointer">Close</button>
+                <button onclick="copyMarkdownToClipboard()" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold transition cursor-pointer">
+                    <i data-lucide="copy" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span>Copy to Clipboard</span>
+                </button>
+                <button onclick="downloadMarkdownFile()" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition cursor-pointer">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span>Download .md</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: IMPORT JSON -->
+    <div id="import-modal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-lg bg-amber-950 border border-amber-800/60 text-amber-400">
+                        <i data-lucide="upload" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-white">Import Table from JSON</h2>
+                        <p class="text-xs text-slate-400">Upload a .json file or paste the JSON content directly</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('import-modal')" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-5 flex flex-col gap-4">
+                <div class="border-2 border-dashed border-slate-700 hover:border-blue-500/70 rounded-xl p-4 text-center bg-slate-950/50 transition">
+                    <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" onchange="handleJsonFileUpload(event)">
+                    <label for="json-file-input" class="cursor-pointer flex flex-col items-center gap-1.5">
+                        <i data-lucide="file-json" class="w-7 h-7 text-blue-400"></i>
+                        <span class="text-xs font-semibold text-slate-200">Select <code class="text-blue-400">.json</code> file</span>
+                    </label>
+                </div>
+
+                <div class="flex flex-col gap-1.5">
+                    <label class="text-xs font-medium text-slate-300">JSON Content:</label>
+                    <textarea id="json-import-textarea" rows="8" placeholder='{"isaName": "My ISA", "instructions": [{"opcode": "0x00", "mnemonic": "NOP", "dest": "-", "src": "-", "description": "No operation", "notes": ""}]}'
+                        class="w-full bg-slate-950 border border-slate-800 focus:border-blue-500 rounded-xl p-3 font-mono text-xs text-slate-200 focus:outline-none resize-none"></textarea>
+                </div>
+
+                <div class="flex items-center gap-4 text-xs text-slate-300">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="import-mode" value="replace" checked class="text-blue-600 bg-slate-800 border-slate-700">
+                        <span>Replace current table</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="import-mode" value="append" class="text-blue-600 bg-slate-800 border-slate-700">
+                        <span>Append to end</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 bg-slate-950/60 border-t border-slate-800 flex items-center justify-end gap-2.5">
+                <button onclick="closeModal('import-modal')" class="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 transition cursor-pointer">Cancel</button>
+                <button onclick="processJsonImport()" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer">
+                    <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                    <span>Import Data</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: CONFIRM CLEAR -->
+    <div id="confirm-clear-modal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-5 shadow-2xl">
+            <div class="flex items-center gap-3 text-rose-400 mb-3">
+                <div class="p-2.5 rounded-xl bg-rose-950 border border-rose-800/60">
+                    <i data-lucide="alert-octagon" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-base font-bold text-white">Clear the entire table?</h3>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed mb-5">All current instructions will be deleted. You can export your table to JSON before clearing it.</p>
+            <div class="flex items-center justify-end gap-2.5">
+                <button onclick="closeModal('confirm-clear-modal')" class="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 transition cursor-pointer">Cancel</button>
+                <button onclick="clearAllRows()" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition cursor-pointer">Yes, clear table</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'isa_opcode_studio_v2';
+        let appState = {
+            isaName: 'My ISA Architecture v1.0',
+            opcodeFormat: 'hex',
+            cascadeShift: true,
+            instructions: []
+        };
+        let searchQuery = '';
+
+        function generateId() {
+            return 'row_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now().toString(36);
+        }
+
+        const SAMPLE_INSTRUCTIONS = [
+            { id: generateId(), opcode: '0x00', mnemonic: 'NOP', dest: '-', src: '-', description: 'No operation; advances the program counter (PC)', notes: '1 cycle' },
+            { id: generateId(), opcode: '0x01', mnemonic: 'MOV', dest: 'Rd', src: 'Rs', description: 'Copies the contents of register Rs into Rd', notes: 'No flags affected' },
+            { id: generateId(), opcode: '0x02', mnemonic: 'LDI', dest: 'Rd', src: '#imm8', description: 'Loads an 8-bit immediate value into Rd', notes: 'Unsigned immediate' },
+            { id: generateId(), opcode: '0x03', mnemonic: 'LOAD', dest: 'Rd', src: '[Rs]', description: 'Reads a byte from memory at address Rs', notes: 'Indirect access' },
+            { id: generateId(), opcode: '0x04', mnemonic: 'STORE', dest: '[Rd]', src: 'Rs', description: 'Writes Rs to memory at address Rd', notes: 'Indirect access' },
+            { id: generateId(), opcode: '0x05', mnemonic: 'ADD', dest: 'Rd', src: 'Rs', description: 'Adds Rd + Rs and stores the result in Rd', notes: 'Updates Z, C, N, V' },
+            { id: generateId(), opcode: '0x06', mnemonic: 'SUB', dest: 'Rd', src: 'Rs', description: 'Subtracts Rd - Rs and stores the result in Rd', notes: 'Updates Z, C, N, V' },
+            { id: generateId(), opcode: '0x08', mnemonic: 'JMP', dest: 'addr16', src: '-', description: 'Unconditional jump to 16-bit address (gap at 0x07)', notes: 'Modifies PC' },
+            { id: generateId(), opcode: '0x09', mnemonic: 'JZ', dest: 'addr16', src: '-', description: 'Jumps to addr16 if Zero (Z) flag is set', notes: 'Conditional jump' },
+            { id: generateId(), opcode: '0xFF', mnemonic: 'HALT', dest: '-', src: '-', description: 'Halts processor execution', notes: 'Requires reset' }
+        ];
+
+        function loadFromLocalStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && Array.isArray(parsed.instructions)) {
+                        appState = {
+                            isaName: parsed.isaName || 'My ISA Architecture v1.0',
+                            opcodeFormat: parsed.opcodeFormat || 'hex',
+                            cascadeShift: parsed.cascadeShift !== undefined ? parsed.cascadeShift : true,
+                            instructions: parsed.instructions
+                        };
+                        return;
+                    }
+                }
+            } catch (err) {
+                console.error('Error reading localStorage:', err);
+            }
+            appState.instructions = SAMPLE_INSTRUCTIONS.map(item => ({ ...item, id: generateId() }));
+            saveToLocalStorage();
+        }
+
+        function saveToLocalStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+                const indicator = document.getElementById('save-indicator');
+                if (indicator) {
+                    indicator.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Saved`;
+                }
+            } catch (err) {
+                console.error('Error saving to localStorage:', err);
+            }
+        }
+
+        function parseOpcodeValue(str) {
+            if (str === null || str === undefined) return NaN;
+            const clean = String(str).trim().toLowerCase();
+            if (!clean) return NaN;
+            if (clean.startsWith('0x')) return parseInt(clean, 16);
+            if (clean.startsWith('0b')) return parseInt(clean.slice(2), 2);
+            if (/^[0-9]+$/.test(clean)) return parseInt(clean, 10);
+            if (/^[0-9a-f]+$/.test(clean)) return parseInt(clean, 16);
+            return NaN;
+        }
+
+        function formatOpcodeNumber(num, format = appState.opcodeFormat, originalTemplate = null) {
+            const safeNum = Math.max(0, Math.floor(num));
+
+            if (originalTemplate && typeof originalTemplate === 'string') {
+                const trimmed = originalTemplate.trim();
+                if (/^0x[0-9a-f]+$/i.test(trimmed)) {
+                    const digitCount = Math.max(2, trimmed.length - 2);
+                    const rawHex = trimmed.slice(2);
+                    const isLower = rawHex === rawHex.toLowerCase() && /[a-f]/.test(rawHex);
+                    const hexStr = safeNum.toString(16).padStart(digitCount, '0');
+                    return '0x' + (isLower ? hexStr.toLowerCase() : hexStr.toUpperCase());
+                }
+                if (/^0b[01]+$/i.test(trimmed)) {
+                    const digitCount = Math.max(8, trimmed.length - 2);
+                    return '0b' + safeNum.toString(2).padStart(digitCount, '0');
+                }
+                if (/^[0-9]+$/.test(trimmed)) {
+                    const digitCount = trimmed.length > 1 && trimmed.startsWith('0') ? trimmed.length : 1;
+                    return safeNum.toString(10).padStart(digitCount, '0');
+                }
+            }
+
+            if (format === 'dec') return safeNum.toString(10);
+            if (format === 'bin') {
+                const padLen = safeNum <= 255 ? 8 : 16;
+                return '0b' + safeNum.toString(2).padStart(padLen, '0');
+            }
+            const hexDigits = safeNum <= 255 ? 2 : 4;
+            return '0x' + safeNum.toString(16).toUpperCase().padStart(hexDigits, '0');
+        }
+
+        /**
+         * Cascades +1 starting at `targetVal` if it is already occupied by another row
+         * other than `protectedRowIds`. Stops as soon as a free slot is found.
+         */
+        function resolveOpcodeCollisionWithCascade(targetVal, protectedRowId) {
+            if (isNaN(targetVal)) return 0;
+
+            let currentVal = targetVal;
+            let shiftedCount = 0;
+            const visitedIds = new Set(Array.isArray(protectedRowId) ? protectedRowId : [protectedRowId]);
+
+            while (true) {
+                const conflictingInst = appState.instructions.find(inst => {
+                    if (visitedIds.has(inst.id)) return false;
+                    const val = parseOpcodeValue(inst.opcode);
+                    return !isNaN(val) && val === currentVal;
+                });
+
+                if (!conflictingInst) {
+                    break;
+                }
+
+                const nextVal = currentVal + 1;
+                conflictingInst.opcode = formatOpcodeNumber(nextVal, appState.opcodeFormat, conflictingInst.opcode);
+                visitedIds.add(conflictingInst.id);
+                shiftedCount++;
+                currentVal = nextVal;
+            }
+
+            return shiftedCount;
+        }
+
+        function getNextAutoOpcode() {
+            if (appState.instructions.length === 0) {
+                return formatOpcodeNumber(0);
+            }
+            const lastInst = appState.instructions[appState.instructions.length - 1];
+            const lastVal = parseOpcodeValue(lastInst.opcode);
+            if (!isNaN(lastVal)) {
+                const usedValues = new Set(
+                    appState.instructions.map(i => parseOpcodeValue(i.opcode)).filter(v => !isNaN(v))
+                );
+                let candidate = lastVal + 1;
+                while (usedValues.has(candidate)) {
+                    candidate++;
+                }
+                return formatOpcodeNumber(candidate);
+            }
+            return formatOpcodeNumber(appState.instructions.length);
+        }
+
+        function getOpcodeForInsertionAt(targetIndex) {
+            const total = appState.instructions.length;
+            if (total === 0 || targetIndex >= total) {
+                return getNextAutoOpcode();
+            }
+            if (targetIndex <= 0) {
+                return formatOpcodeNumber(0, appState.opcodeFormat, appState.instructions[0].opcode);
+            }
+            const prevInst = appState.instructions[targetIndex - 1];
+            const prevVal = parseOpcodeValue(prevInst.opcode);
+            if (!isNaN(prevVal)) {
+                return formatOpcodeNumber(prevVal + 1, appState.opcodeFormat, prevInst.opcode);
+            }
+            return getNextAutoOpcode();
+        }
+
+        function setOpcodeFormat(fmt) {
+            appState.opcodeFormat = fmt;
+            updateFormatButtons();
+            updateNextOpcodePreview();
+            saveToLocalStorage();
+        }
+
+        function updateFormatButtons() {
+            ['hex', 'dec', 'bin'].forEach(f => {
+                const btn = document.getElementById(`fmt-${f}`);
+                if (!btn) return;
+                btn.className = f === appState.opcodeFormat
+                    ? 'px-2.5 py-1 rounded-md font-mono font-semibold bg-blue-600 text-white transition cursor-pointer'
+                    : 'px-2.5 py-1 rounded-md font-mono font-semibold text-slate-400 hover:text-white transition cursor-pointer';
+            });
+        }
+
+        function toggleCascadeMode() {
+            appState.cascadeShift = !appState.cascadeShift;
+            updateCascadeButtonUI();
+            saveToLocalStorage();
+            showToast(
+                appState.cascadeShift
+                    ? 'Cascade +1 ENABLED (shifts occupied opcodes until a free slot is found)'
+                    : 'Cascade +1 DISABLED',
+                'info'
+            );
+        }
+
+        function updateCascadeButtonUI() {
+            const btn = document.getElementById('cascade-toggle-btn');
+            const label = document.getElementById('cascade-status-label');
+            if (!btn || !label) return;
+            if (appState.cascadeShift) {
+                btn.className = 'flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-700/70 text-emerald-300 text-xs font-medium transition cursor-pointer';
+                label.textContent = 'ON';
+            } else {
+                btn.className = 'flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-850 border border-slate-700/80 text-slate-400 hover:text-slate-200 text-xs font-medium transition cursor-pointer';
+                label.textContent = 'OFF';
+            }
+        }
+
+        function updateNextOpcodePreview() {
+            const previewEl = document.getElementById('next-opcode-preview');
+            if (previewEl) previewEl.textContent = getNextAutoOpcode();
+            const indexInput = document.getElementById('insert-index-input');
+            if (indexInput) indexInput.max = appState.instructions.length + 1;
+            const fromInput = document.getElementById('range-from-input');
+            const toInput = document.getElementById('range-to-input');
+            if (fromInput) fromInput.max = Math.max(1, appState.instructions.length);
+            if (toInput) toInput.max = Math.max(1, appState.instructions.length);
+        }
+
+        function insertRowAtIndex(targetIndex) {
+            const clampedIndex = Math.max(0, Math.min(targetIndex, appState.instructions.length));
+            const calculatedOpcode = getOpcodeForInsertionAt(clampedIndex);
+
+            const newInstruction = {
+                id: generateId(),
+                opcode: calculatedOpcode,
+                mnemonic: '',
+                dest: '',
+                src: '',
+                description: '',
+                notes: ''
+            };
+
+            appState.instructions.splice(clampedIndex, 0, newInstruction);
+
+            let shiftedCount = 0;
+            if (appState.cascadeShift) {
+                const numericOp = parseOpcodeValue(calculatedOpcode);
+                shiftedCount = resolveOpcodeCollisionWithCascade(numericOp, newInstruction.id);
+            }
+
+            if (searchQuery !== '') {
+                clearSearch();
+            } else {
+                saveToLocalStorage();
+                renderTable();
+            }
+
+            if (shiftedCount > 0) {
+                showToast(
+                    `Row inserted at #${clampedIndex + 1} (${calculatedOpcode}) · ${shiftedCount} opcode${shiftedCount > 1 ? 's' : ''} shifted (+1)`,
+                    'success'
+                );
+            } else if (clampedIndex < appState.instructions.length - 1) {
+                showToast(`Row inserted at #${clampedIndex + 1} with free opcode ${calculatedOpcode}`, 'info');
+            }
+
+            setTimeout(() => {
+                const rowEl = document.querySelector(`tr[data-id="${newInstruction.id}"] input[data-field="mnemonic"]`);
+                if (rowEl) rowEl.focus();
+            }, 30);
+        }
+
+        function insertAtSpecifiedIndex() {
+            const input = document.getElementById('insert-index-input');
+            const rawVal = input ? input.value.trim() : '';
+            if (!rawVal) {
+                insertRowAtIndex(appState.instructions.length);
+                return;
+            }
+            const oneBasedIdx = parseInt(rawVal, 10);
+            if (isNaN(oneBasedIdx) || oneBasedIdx < 1) {
+                showToast('Enter a valid index greater than or equal to 1', 'error');
+                return;
+            }
+            const zeroBasedIdx = Math.min(oneBasedIdx - 1, appState.instructions.length);
+            insertRowAtIndex(zeroBasedIdx);
+            input.value = '';
+        }
+
+        function addNewRow(insertAfterIndex = null) {
+            if (insertAfterIndex !== null && insertAfterIndex >= 0) {
+                insertRowAtIndex(insertAfterIndex + 1);
+            } else {
+                insertRowAtIndex(appState.instructions.length);
+            }
+        }
+
+        function duplicateRow(id) {
+            const idx = appState.instructions.findIndex(item => item.id === id);
+            if (idx === -1) return;
+            const source = appState.instructions[idx];
+            const srcVal = parseOpcodeValue(source.opcode);
+            const nextOp = !isNaN(srcVal)
+                ? formatOpcodeNumber(srcVal + 1, appState.opcodeFormat, source.opcode)
+                : getNextAutoOpcode();
+
+            // Preserves the exact same mnemonic (no _COPY suffix)
+            const copy = {
+                ...source,
+                id: generateId(),
+                opcode: nextOp,
+                mnemonic: source.mnemonic
+            };
+            appState.instructions.splice(idx + 1, 0, copy);
+
+            let shiftedCount = 0;
+            if (appState.cascadeShift) {
+                shiftedCount = resolveOpcodeCollisionWithCascade(parseOpcodeValue(nextOp), copy.id);
+            }
+
+            saveToLocalStorage();
+            renderTable();
+            showToast(
+                shiftedCount > 0
+                    ? `Instruction duplicated (${nextOp}) · ${shiftedCount} opcode(s) shifted (+1)`
+                    : 'Instruction duplicated',
+                'info'
+            );
+        }
+
+        function duplicateRange() {
+            const total = appState.instructions.length;
+            if (total === 0) {
+                showToast('The table is empty', 'error');
+                return;
+            }
+
+            const fromInput = document.getElementById('range-from-input');
+            const toInput = document.getElementById('range-to-input');
+            let fromIdx = parseInt(fromInput.value, 10);
+            let toIdx = parseInt(toInput.value, 10);
+
+            if (isNaN(fromIdx) || isNaN(toIdx) || fromIdx < 1 || toIdx < 1) {
+                showToast('Enter valid row numbers for From and To', 'error');
+                return;
+            }
+
+            if (fromIdx > toIdx) {
+                [fromIdx, toIdx] = [toIdx, fromIdx];
+            }
+
+            fromIdx = Math.max(1, Math.min(fromIdx, total));
+            toIdx = Math.max(1, Math.min(toIdx, total));
+
+            const startZero = fromIdx - 1;
+            const endZero = toIdx - 1;
+            const sourceSlice = appState.instructions.slice(startZero, endZero + 1);
+            const insertPos = endZero + 1;
+
+            const lastSource = sourceSlice[sourceSlice.length - 1];
+            let nextOpVal = parseOpcodeValue(lastSource.opcode);
+            const templateOp = lastSource.opcode;
+            let useNumericSequence = !isNaN(nextOpVal);
+
+            const copies = sourceSlice.map((source) => {
+                let assignedOpcode;
+                if (useNumericSequence) {
+                    nextOpVal += 1;
+                    assignedOpcode = formatOpcodeNumber(nextOpVal, appState.opcodeFormat, templateOp);
+                } else {
+                    assignedOpcode = getNextAutoOpcode();
+                }
+                return {
+                    ...source,
+                    id: generateId(),
+                    opcode: assignedOpcode,
+                    mnemonic: source.mnemonic
+                };
+            });
+
+            appState.instructions.splice(insertPos, 0, ...copies);
+
+            let totalShifted = 0;
+            if (appState.cascadeShift) {
+                const protectedIds = copies.map(c => c.id);
+                copies.forEach(copy => {
+                    const numVal = parseOpcodeValue(copy.opcode);
+                    if (!isNaN(numVal)) {
+                        totalShifted += resolveOpcodeCollisionWithCascade(numVal, protectedIds);
+                    }
+                });
+            }
+
+            fromInput.value = '';
+            toInput.value = '';
+
+            if (searchQuery !== '') {
+                clearSearch();
+            } else {
+                saveToLocalStorage();
+                renderTable();
+            }
+
+            showToast(
+                totalShifted > 0
+                    ? `Duplicated rows #${fromIdx}–#${toIdx} (${copies.length} rows) · ${totalShifted} opcode(s) shifted (+1)`
+                    : `Duplicated rows #${fromIdx}–#${toIdx} (${copies.length} rows)`,
+                'success'
+            );
+        }
+
+        function deleteRow(id) {
+            appState.instructions = appState.instructions.filter(item => item.id !== id);
+            saveToLocalStorage();
+            renderTable();
+            showToast('Row deleted', 'info');
+        }
+
+        function moveRow(id, direction) {
+            const idx = appState.instructions.findIndex(item => item.id === id);
+            if (idx === -1) return;
+            const targetIdx = idx + direction;
+            if (targetIdx < 0 || targetIdx >= appState.instructions.length) return;
+            const temp = appState.instructions[idx];
+            appState.instructions[idx] = appState.instructions[targetIdx];
+            appState.instructions[targetIdx] = temp;
+            saveToLocalStorage();
+            renderTable();
+        }
+
+        function updateCell(id, field, value) {
+            const item = appState.instructions.find(inst => inst.id === id);
+            if (!item) return;
+            item[field] = value;
+
+            if (field === 'opcode') {
+                let shiftedCount = 0;
+                if (appState.cascadeShift) {
+                    const numericVal = parseOpcodeValue(value);
+                    if (!isNaN(numericVal)) {
+                        shiftedCount = resolveOpcodeCollisionWithCascade(numericVal, id);
+                    }
+                }
+                saveToLocalStorage();
+                updateNextOpcodePreview();
+
+                if (shiftedCount > 0) {
+                    appState.instructions.forEach(inst => {
+                        if (inst.id !== id) {
+                            const otherInput = document.querySelector(`tr[data-id="${inst.id}"] input[data-field="opcode"]`);
+                            if (otherInput && otherInput.value !== inst.opcode) {
+                                otherInput.value = inst.opcode;
+                            }
+                        }
+                    });
+                    showToast(`Collision resolved: +1 cascaded to ${shiftedCount} opcode${shiftedCount > 1 ? 's' : ''}`, 'info');
+                }
+                checkDuplicateOpcodes();
+            } else {
+                saveToLocalStorage();
+                updateNextOpcodePreview();
+            }
+        }
+
+        function recalculateOpcodes() {
+            appState.instructions.forEach((inst, index) => {
+                inst.opcode = formatOpcodeNumber(index);
+            });
+            saveToLocalStorage();
+            renderTable();
+            showToast(`Opcodes recalculated in ${appState.opcodeFormat.toUpperCase()} format`, 'success');
+        }
+
+        function checkDuplicateOpcodes() {
+            const counts = {};
+            appState.instructions.forEach(inst => {
+                const key = (inst.opcode || '').trim().toLowerCase();
+                if (key) counts[key] = (counts[key] || 0) + 1;
+            });
+
+            const duplicates = Object.keys(counts).filter(k => counts[k] > 1);
+            const warningEl = document.getElementById('duplicate-warning');
+            const listEl = document.getElementById('duplicate-list');
+
+            if (duplicates.length > 0) {
+                warningEl.classList.remove('hidden');
+                listEl.textContent = duplicates.join(', ');
+            } else {
+                warningEl.classList.add('hidden');
+            }
+
+            document.querySelectorAll('input[data-field="opcode"]').forEach(input => {
+                const val = input.value.trim().toLowerCase();
+                if (val && counts[val] > 1) {
+                    input.classList.add('text-amber-400', 'bg-amber-950/40', 'ring-1', 'ring-amber-500/60');
+                    input.classList.remove('text-cyan-300');
+                } else {
+                    input.classList.remove('text-amber-400', 'bg-amber-950/40', 'ring-1', 'ring-amber-500/60');
+                    input.classList.add('text-cyan-300');
+                }
+            });
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('opcode-table-body');
+            const emptyState = document.getElementById('empty-state');
+            const rowCountEl = document.getElementById('row-count');
+            const matchBadge = document.getElementById('search-match-badge');
+            const shortcutHint = document.getElementById('search-shortcut-hint');
+
+            rowCountEl.textContent = appState.instructions.length;
+            updateNextOpcodePreview();
+
+            const filtered = appState.instructions.filter(inst => {
+                if (!searchQuery) return true;
+                return (
+                    (inst.opcode || '').toLowerCase().includes(searchQuery) ||
+                    (inst.mnemonic || '').toLowerCase().includes(searchQuery) ||
+                    (inst.dest || '').toLowerCase().includes(searchQuery) ||
+                    (inst.src || '').toLowerCase().includes(searchQuery) ||
+                    (inst.description || '').toLowerCase().includes(searchQuery) ||
+                    (inst.notes || '').toLowerCase().includes(searchQuery)
+                );
+            });
+
+            if (searchQuery) {
+                matchBadge.textContent = `${filtered.length} / ${appState.instructions.length}`;
+                matchBadge.classList.remove('hidden');
+                shortcutHint.classList.add('hidden');
+            } else {
+                matchBadge.classList.add('hidden');
+                shortcutHint.classList.remove('hidden');
+            }
+
+            if (appState.instructions.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                document.getElementById('duplicate-warning').classList.add('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="8" class="py-10 text-center text-xs text-slate-400">
+                            No instructions match "<span class="text-white font-semibold">${escapeHtml(searchQuery)}</span>".
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(inst => {
+                const realIndex = appState.instructions.findIndex(item => item.id === inst.id);
+                return `
+                    <tr data-id="${inst.id}" class="group hover:bg-slate-800/40 transition-colors">
+                        <td class="p-1.5 text-center text-xs font-mono text-slate-500 select-none">
+                            <div class="flex items-center justify-center gap-0.5">
+                                <span class="w-5 text-right">${realIndex + 1}</span>
+                                <div class="flex flex-col opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <button onclick="moveRow('${inst.id}', -1)" class="hover:text-blue-400 p-0.5 leading-none cursor-pointer" title="Move row up">
+                                        <i data-lucide="chevron-up" class="w-3 h-3"></i>
+                                    </button>
+                                    <button onclick="moveRow('${inst.id}', 1)" class="hover:text-blue-400 p-0.5 leading-none cursor-pointer" title="Move row down">
+                                        <i data-lucide="chevron-down" class="w-3 h-3"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="p-1">
+                            <input type="text" data-field="opcode" value="${escapeHtml(inst.opcode)}" placeholder="0x00"
+                                oninput="updateCell('${inst.id}', 'opcode', this.value)"
+                                class="cell-input w-full bg-transparent px-2.5 py-2 rounded-lg font-mono font-bold text-xs text-cyan-300 placeholder-slate-600 transition">
+                        </td>
+                        <td class="p-1">
+                            <input type="text" data-field="mnemonic" value="${escapeHtml(inst.mnemonic)}" placeholder="e.g. ADD"
+                                oninput="this.value = this.value.toUpperCase(); updateCell('${inst.id}', 'mnemonic', this.value)"
+                                class="cell-input w-full bg-transparent px-2.5 py-2 rounded-lg font-mono font-semibold text-xs text-emerald-300 placeholder-slate-600 uppercase transition">
+                        </td>
+                        <td class="p-1">
+                            <input type="text" data-field="dest" value="${escapeHtml(inst.dest)}" placeholder="e.g. Rd"
+                                oninput="updateCell('${inst.id}', 'dest', this.value)"
+                                class="cell-input w-full bg-transparent px-2.5 py-2 rounded-lg font-mono text-xs text-amber-200 placeholder-slate-600 transition">
+                        </td>
+                        <td class="p-1">
+                            <input type="text" data-field="src" value="${escapeHtml(inst.src)}" placeholder="e.g. Rs / #imm"
+                                oninput="updateCell('${inst.id}', 'src', this.value)"
+                                class="cell-input w-full bg-transparent px-2.5 py-2 rounded-lg font-mono text-xs text-purple-200 placeholder-slate-600 transition">
+                        </td>
+                        <td class="p-1">
+                            <input type="text" data-field="description" value="${escapeHtml(inst.description)}" placeholder="Instruction description..."
+                                oninput="updateCell('${inst.id}', 'description', this.value)"
+                                class="cell-input w-full bg-transparent px-2.5 py-2 rounded-lg text-xs text-slate-200 placeholder-slate-600 transition">
+                        </td>
+                        <td class="p-1">
+                            <input type="text" data-field="notes" value="${escapeHtml(inst.notes)}" placeholder="Flags, cycles..."
+                                oninput="updateCell('${inst.id}', 'notes', this.value)"
+                                class="cell-input w-full bg-transparent px-2.5 py-2 rounded-lg text-xs text-slate-400 placeholder-slate-600 transition">
+                        </td>
+                        <td class="p-1.5 text-center">
+                            <div class="flex items-center justify-center gap-0.5">
+                                <button onclick="insertRowAtIndex(${realIndex})" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-emerald-950/50 transition cursor-pointer" title="Insert row above (at index #${realIndex + 1})">
+                                    <i data-lucide="arrow-up-from-line" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button onclick="insertRowAtIndex(${realIndex + 1})" class="p-1.5 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-cyan-950/50 transition cursor-pointer" title="Insert row below (at index #${realIndex + 2})">
+                                    <i data-lucide="arrow-down-from-line" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button onclick="duplicateRow('${inst.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-blue-950/50 transition cursor-pointer" title="Duplicate row">
+                                    <i data-lucide="copy-plus" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button onclick="deleteRow('${inst.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-950/50 transition cursor-pointer" title="Delete row">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+            checkDuplicateOpcodes();
+        }
+
+        function clearSearch() {
+            searchQuery = '';
+            document.getElementById('search-input').value = '';
+            document.getElementById('clear-search-btn').classList.add('hidden');
+            renderTable();
+        }
+
+        function loadSampleISA() {
+            appState.isaName = 'RISC-8 Educational ISA v1.0';
+            document.getElementById('isa-name-input').value = appState.isaName;
+            appState.instructions = SAMPLE_INSTRUCTIONS.map(item => ({ ...item, id: generateId() }));
+            clearSearch();
+            saveToLocalStorage();
+            renderTable();
+            showToast('Sample ISA loaded successfully', 'success');
+        }
+
+        function clearAllRows() {
+            appState.instructions = [];
+            saveToLocalStorage();
+            renderTable();
+            closeModal('confirm-clear-modal');
+            showToast('Table cleared', 'info');
+        }
+
+        function exportJSON() {
+            const payload = {
+                isaName: appState.isaName,
+                exportedAt: new Date().toISOString(),
+                totalInstructions: appState.instructions.length,
+                instructions: appState.instructions.map(({ opcode, mnemonic, dest, src, description, notes }) => ({
+                    opcode, mnemonic, dest, src, description, notes
+                }))
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const safeFilename = (appState.isaName || 'isa-opcodes').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+            a.href = url;
+            a.download = `${safeFilename || 'isa-opcodes'}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('JSON file exported', 'success');
+        }
+
+        function openImportModal() {
+            document.getElementById('json-import-textarea').value = '';
+            document.getElementById('json-file-input').value = '';
+            document.getElementById('import-modal').classList.remove('hidden');
+        }
+
+        function handleJsonFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                document.getElementById('json-import-textarea').value = e.target.result;
+            };
+            reader.readAsText(file);
+        }
+
+        function processJsonImport() {
+            const rawText = document.getElementById('json-import-textarea').value.trim();
+            if (!rawText) {
+                showToast('Select a file or paste valid JSON content', 'error');
+                return;
+            }
+            try {
+                const parsed = JSON.parse(rawText);
+                const list = Array.isArray(parsed) ? parsed : parsed.instructions;
+                if (!Array.isArray(list)) {
+                    throw new Error('JSON does not contain a valid instructions array.');
+                }
+                const normalized = list.map((item, idx) => ({
+                    id: generateId(),
+                    opcode: item.opcode !== undefined ? String(item.opcode) : formatOpcodeNumber(idx),
+                    mnemonic: item.mnemonic !== undefined ? String(item.mnemonic) : '',
+                    dest: item.dest !== undefined ? String(item.dest) : (item.operandoDestino || ''),
+                    src: item.src !== undefined ? String(item.src) : (item.operandoFuente || ''),
+                    description: item.description !== undefined ? String(item.description) : (item.descripcion || ''),
+                    notes: item.notes !== undefined ? String(item.notes) : (item.notas || '')
+                }));
+
+                const mode = document.querySelector('input[name="import-mode"]:checked').value;
+                if (mode === 'replace') {
+                    appState.instructions = normalized;
+                    if (parsed.isaName) {
+                        appState.isaName = parsed.isaName;
+                        document.getElementById('isa-name-input').value = appState.isaName;
+                    }
+                } else {
+                    appState.instructions = appState.instructions.concat(normalized);
+                }
+
+                saveToLocalStorage();
+                renderTable();
+                closeModal('import-modal');
+                showToast(`Imported ${normalized.length} instructions`, 'success');
+            } catch (err) {
+                showToast('JSON Error: ' + err.message, 'error');
+            }
+        }
+
+        function generateMarkdownString() {
+            const includeTitle = document.getElementById('md-include-title').checked;
+            let md = includeTitle ? `# ${appState.isaName || 'ISA Opcode Table'}\n\n` : '';
+            const esc = (val) => (val || '-').replace(/\|/g, '\\|').trim() || '-';
+
+            md += `| Opcode | Mnemonic | Dest. Op. | Src. Op. | Description | Notes |\n`;
+            md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
+
+            appState.instructions.forEach(inst => {
+                const op = `\`${esc(inst.opcode)}\``;
+                const mnem = inst.mnemonic ? `**${esc(inst.mnemonic)}**` : '-';
+                md += `| ${op} | ${mnem} | ${esc(inst.dest)} | ${esc(inst.src)} | ${esc(inst.description)} | ${esc(inst.notes)} |\n`;
+            });
+            return md;
+        }
+
+        function openMarkdownModal() {
+            refreshMarkdownOutput();
+            switchMdTab('raw');
+            document.getElementById('markdown-modal').classList.remove('hidden');
+        }
+
+        function refreshMarkdownOutput() {
+            document.getElementById('markdown-output').value = generateMarkdownString();
+            renderMarkdownPreview();
+        }
+
+        function switchMdTab(tab) {
+            const rawEl = document.getElementById('markdown-output');
+            const prevEl = document.getElementById('markdown-preview');
+            const tabRaw = document.getElementById('md-tab-raw');
+            const tabPrev = document.getElementById('md-tab-preview');
+
+            if (tab === 'raw') {
+                rawEl.classList.remove('hidden');
+                prevEl.classList.add('hidden');
+                tabRaw.className = 'px-3 py-2 text-xs font-semibold border-b-2 border-indigo-500 text-indigo-400 transition cursor-pointer';
+                tabPrev.className = 'px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer';
+            } else {
+                rawEl.classList.add('hidden');
+                prevEl.classList.remove('hidden');
+                tabPrev.className = 'px-3 py-2 text-xs font-semibold border-b-2 border-indigo-500 text-indigo-400 transition cursor-pointer';
+                tabRaw.className = 'px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer';
+                renderMarkdownPreview();
+            }
+        }
+
+        function renderMarkdownPreview() {
+            const prevEl = document.getElementById('markdown-preview');
+            const includeTitle = document.getElementById('md-include-title').checked;
+            let html = includeTitle ? `<h1 class="text-xl font-bold text-white mb-4 pb-2 border-b border-slate-800">${escapeHtml(appState.isaName)}</h1>` : '';
+
+            html += `
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="border-b border-slate-700 text-slate-300 bg-slate-900">
+                            <th class="py-2 px-3">Opcode</th>
+                            <th class="py-2 px-3">Mnemonic</th>
+                            <th class="py-2 px-3">Dest. Op.</th>
+                            <th class="py-2 px-3">Src. Op.</th>
+                            <th class="py-2 px-3">Description</th>
+                            <th class="py-2 px-3">Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/80">
+                        ${appState.instructions.map(inst => `
+                            <tr>
+                                <td class="py-2 px-3 font-mono text-cyan-300"><code class="bg-slate-900 px-1.5 py-0.5 rounded">${escapeHtml(inst.opcode || '-')}</code></td>
+                                <td class="py-2 px-3 font-mono font-bold text-emerald-300">${escapeHtml(inst.mnemonic || '-')}</td>
+                                <td class="py-2 px-3 font-mono text-slate-300">${escapeHtml(inst.dest || '-')}</td>
+                                <td class="py-2 px-3 font-mono text-slate-300">${escapeHtml(inst.src || '-')}</td>
+                                <td class="py-2 px-3 text-slate-200">${escapeHtml(inst.description || '-')}</td>
+                                <td class="py-2 px-3 text-slate-400">${escapeHtml(inst.notes || '-')}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+            prevEl.innerHTML = html;
+        }
+
+        function copyMarkdownToClipboard() {
+            const textarea = document.getElementById('markdown-output');
+            textarea.select();
+            textarea.setSelectionRange(0, 99999);
+            try {
+                document.execCommand('copy');
+                showToast('Markdown copied to clipboard', 'success');
+            } catch (err) {
+                showToast('Error copying; use Ctrl+C', 'error');
+            }
+        }
+
+        function downloadMarkdownFile() {
+            const blob = new Blob([generateMarkdownString()], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const safeFilename = (appState.isaName || 'isa-opcodes').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+            a.href = url;
+            a.download = `${safeFilename || 'isa-opcodes'}.md`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('.md file downloaded', 'success');
+        }
+
+        function openConfirmClearModal() {
+            if (appState.instructions.length === 0) return;
+            document.getElementById('confirm-clear-modal').classList.remove('hidden');
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).classList.add('hidden');
+        }
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-950/95 border-emerald-700 text-emerald-200',
+                error: 'bg-rose-950/95 border-rose-700 text-rose-200',
+                info: 'bg-slate-900/95 border-slate-700 text-slate-200'
+            };
+            const icons = { success: 'check-circle-2', error: 'alert-circle', info: 'info' };
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-xl text-xs font-medium transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function setupEventListeners() {
+            const isaNameInput = document.getElementById('isa-name-input');
+            isaNameInput.value = appState.isaName;
+            isaNameInput.addEventListener('input', (e) => {
+                appState.isaName = e.target.value || 'Unnamed ISA';
+                saveToLocalStorage();
+            });
+
+            const searchInput = document.getElementById('search-input');
+            searchInput.addEventListener('input', (e) => {
+                searchQuery = e.target.value.trim().toLowerCase();
+                document.getElementById('clear-search-btn').classList.toggle('hidden', searchQuery === '');
+                renderTable();
+            });
+            searchInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && searchQuery !== '') {
+                    e.stopPropagation();
+                    clearSearch();
+                }
+            });
+
+            const indexInput = document.getElementById('insert-index-input');
+            if (indexInput) {
+                indexInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        insertAtSpecifiedIndex();
+                    }
+                });
+            }
+
+            const rangeFromInput = document.getElementById('range-from-input');
+            const rangeToInput = document.getElementById('range-to-input');
+            [rangeFromInput, rangeToInput].forEach(el => {
+                if (el) {
+                    el.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            duplicateRange();
+                        }
+                    });
+                }
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                    e.preventDefault();
+                    searchInput.focus();
+                    searchInput.select();
+                }
+                if (e.key === 'Escape') {
+                    closeModal('markdown-modal');
+                    closeModal('import-modal');
+                    closeModal('confirm-clear-modal');
+                }
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadFromLocalStorage();
+            setupEventListeners();
+            renderTable();
+            updateFormatButtons();
+            updateCascadeButtonUI();
+            lucide.createIcons();
+        });
+    </script>
+</body>
+</html>
